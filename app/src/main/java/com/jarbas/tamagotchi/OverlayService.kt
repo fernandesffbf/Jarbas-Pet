@@ -8,8 +8,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +30,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.TextView
 import java.util.Locale
 import kotlin.math.abs
@@ -37,6 +41,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     private lateinit var windowManager: WindowManager
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var bubbleView: View? = null
+    private var effectView: View? = null
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
 
@@ -46,6 +51,8 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
 
     private var mood = "NEUTRO"
     private var lastInteractionMs = System.currentTimeMillis()
+    private var lastTapMs = 0L
+    private var anger = 0
     private var vx = 6
     private var vy = 4
 
@@ -71,10 +78,12 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
                     screenOn = true
                     val idleSec = (System.currentTimeMillis() - lastInteractionMs) / 1000
                     if (idleSec > 180) {
-                        updateMood("PUTO", "Voltou agora? Já tava quase fazendo bagunça.")
+                        updateMood("PUTO", "Voltou agora? Toma isso.")
+                        animateCharacter("PUTO")
                         triggerChaosMode()
                     } else {
                         updateMood("NEUTRO", "Tô de volta.")
+                        animateCharacter("NEUTRO")
                     }
                     scheduleRestart(800)
                 }
@@ -112,7 +121,12 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        registerReceiver(stateReceiver, filter)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(stateReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(stateReceiver, filter)
+        }
 
         addBubble()
         handler.post(walkRunnable)
@@ -179,9 +193,27 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    val now = System.currentTimeMillis()
+                    val isSpam = (now - lastTapMs) < 900
+                    lastTapMs = now
+
                     if (!moved) {
-                        updateMood("FELIZ", "Opa, lembrou de mim!")
-                        speak("Sim, senhor? O que manda?")
+                        anger = if (isSpam) anger + 2 else (anger - 1).coerceAtLeast(0)
+                        if (anger >= 5) {
+                            anger = 0
+                            updateMood("PUTO", "Chega de cutucar! Toma isso.")
+                            animateCharacter("PUTO")
+                            fireRepulsorMagic()
+                            speak("Ei, pegou pesado!")
+                        } else {
+                            updateMood("FELIZ", if (isSpam) "Opa, calma aí!" else "Opa, lembrou de mim!")
+                            animateCharacter("FELIZ")
+                            speak("Sim, senhor? O que manda?")
+                        }
+                    } else {
+                        anger += 1
+                        updateMood("TEDIO", "Ei, me solta direito!")
+                        animateCharacter("TEDIO")
                     }
                     true
                 }
@@ -192,6 +224,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         bubbleView = view
         windowManager.addView(view, bubbleParams)
         updateMood("NEUTRO", null)
+        animateCharacter("NEUTRO")
     }
 
     private fun stepWalk() {
@@ -232,15 +265,17 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         val idleSec = (System.currentTimeMillis() - lastInteractionMs) / 1000
         if (idleSec > 300 && mood != "PUTO") {
             updateMood("PUTO", "Cansei de esperar. Vou zoar sua tela.")
+            animateCharacter("PUTO")
             triggerChaosMode()
             lastInteractionMs = System.currentTimeMillis()
         } else if (idleSec > 120 && mood == "NEUTRO") {
             updateMood("TEDIO", "Tá parado aí por quê?")
+            animateCharacter("TEDIO")
         }
     }
 
     private fun triggerChaosMode() {
-        vibrateMs(450)
+        fireRepulsorMagic()
         speak("Se você não me dá atenção, eu faço bagunça.")
         val metrics = resources.displayMetrics
         repeat(6) { idx ->
@@ -263,6 +298,109 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun animateCharacter(targetMood: String) {
+        val avatar = bubbleView?.findViewById<ImageView>(R.id.bubbleAvatar) ?: return
+        avatar.animate().cancel()
+
+        when (targetMood) {
+            "FELIZ" -> {
+                avatar.clearColorFilter()
+                avatar.animate()
+                    .translationY(-18f)
+                    .rotation(-8f)
+                    .scaleX(1.12f)
+                    .scaleY(1.12f)
+                    .setDuration(180)
+                    .withEndAction {
+                        avatar.animate()
+                            .translationY(0f)
+                            .rotation(8f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(180)
+                            .withEndAction { avatar.rotation = 0f }
+                            .start()
+                    }.start()
+            }
+            "PUTO" -> {
+                avatar.setColorFilter(Color.parseColor("#66FF2A44"), PorterDuff.Mode.SRC_ATOP)
+                repeat(6) { i ->
+                    handler.postDelayed({
+                        avatar.translationX = if (i % 2 == 0) -12f else 12f
+                        avatar.rotation = if (i % 2 == 0) -6f else 6f
+                    }, i * 55L)
+                }
+                handler.postDelayed({
+                    avatar.translationX = 0f
+                    avatar.rotation = 0f
+                    avatar.clearColorFilter()
+                }, 420)
+            }
+            else -> {
+                avatar.clearColorFilter()
+                avatar.animate().rotation(10f).setDuration(250).withEndAction {
+                    avatar.animate().rotation(0f).setDuration(250).start()
+                }.start()
+            }
+        }
+    }
+
+    private fun fireRepulsorMagic() {
+        vibrateMs(300)
+        if (effectView != null) return
+
+        val v = object : View(this) {
+            private var radius = 20f
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 10f
+                color = Color.parseColor("#00E5FF")
+            }
+            private val animRunnable = object : Runnable {
+                override fun run() {
+                    radius += 34f
+                    paint.alpha = (255 - (radius * 0.45f).toInt()).coerceAtLeast(0)
+                    invalidate()
+                    if (paint.alpha > 0) {
+                        handler.postDelayed(this, 24)
+                    } else {
+                        removeEffectLayer()
+                    }
+                }
+            }
+            init { handler.post(animRunnable) }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = (bubbleParams.x + 60f).coerceAtMost(width - 40f)
+                val cy = (bubbleParams.y + 80f).coerceAtMost(height - 40f)
+                canvas.drawCircle(cx, cy, radius, paint)
+                canvas.drawLine(cx, cy, (cx + 260f).coerceAtMost(width.toFloat()), cy, paint)
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        effectView = v
+        try {
+            windowManager.addView(v, params)
+        } catch (_: Exception) {
+            effectView = null
+        }
+    }
+
+    private fun removeEffectLayer() {
+        effectView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+        }
+        effectView = null
+    }
+
     private fun updateMood(newMood: String, speech: String?) {
         mood = newMood
         val label = bubbleView?.findViewById<TextView>(R.id.bubbleText)
@@ -275,7 +413,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             else -> Color.parseColor("#00E5FF")
         }
         label?.setTextColor(color)
-        label?.text = "J.A.\n$newMood"
+        label?.text = "J.A. $newMood"
 
         if (!speech.isNullOrBlank()) {
             bubbleSpeech?.text = speech
@@ -340,12 +478,14 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launch)
                     updateMood("FELIZ", "Abrindo $name")
+                    animateCharacter("FELIZ")
                     speak("Abrindo $name, senhor.")
                     return
                 }
             }
         }
         updateMood("FELIZ", "Presente!")
+        animateCharacter("FELIZ")
         speak("Estou aqui, senhor.")
     }
 
@@ -367,11 +507,11 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         unregisterReceiver(stateReceiver)
         recognizer?.destroy()
         tts?.shutdown()
+        removeEffectLayer()
         bubbleView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-}
+    override fun onBind(intent: Intent?): IBinder? = null}
