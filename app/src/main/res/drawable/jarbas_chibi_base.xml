@@ -50,14 +50,12 @@
         android:fillColor="#FBC02D"
         android:pathData="M56,94 L72,94 L68,122 L54,120 Z M104,94 L88,94 L92,122 L106,120 Z" />
 
-    <!-- Reator no peito -->
-    <circle
-        android:cx="80"
-        android:cy="106"
-        android:r="11"
+    <!-- Reator no peito (path circular valido no VectorDrawable) -->
+    <path
         android:fillColor="#00E5FF"
         android:strokeColor="#E0F7FA"
-        android:strokeWidth="2.5" />
+        android:strokeWidth="2.5"
+        android:pathData="M69,106 A11,11 0 1,0 91,106 A11,11 0 1,0 69,106 Z" />
 
     <!-- Cabeca chibi -->
     <path
