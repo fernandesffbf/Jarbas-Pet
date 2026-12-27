@@ -1,40 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:gravity="center_horizontal"
-    android:padding="6dp">
-
-    <TextView
-        android:id="@+id/bubbleSpeech"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:maxWidth="240dp"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="5dp"
-        android:text="Tô de olho..."
-        android:textColor="#EEF8FF"
-        android:textSize="11sp"
-        android:background="#E60A1220"
-        android:visibility="gone" />
-
-    <com.jarbas.tamagotchi.JarbasRigView
-        android:id="@+id/jarbasRig"
-        android:layout_width="148dp"
-        android:layout_height="168dp"
-        android:layout_marginTop="2dp" />
-
-    <TextView
-        android:id="@+id/bubbleText"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="2dp"
-        android:text="J.A. NEUTRO"
-        android:textColor="#00E5FF"
-        android:textStyle="bold"
-        android:textSize="11sp"
-        android:background="#E60A1220" />
-</LinearLayout>
+<com.jarbas.tamagotchi.JarbasRigView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/jarbas_rig_view"
+    android:layout_width="180dp"
+    android:layout_height="180dp" />
