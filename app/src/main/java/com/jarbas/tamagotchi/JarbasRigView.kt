@@ -12,7 +12,7 @@ class JarbasRigView @JvmOverloads constructor(
 
     private val renderer = JarbasCanvasRenderer()
     private val animator = JarbasActionAnimator()
-    private var state: JarbasVitalState = JarbasAtomicStore(context).loadState()
+    private var state: JarbasVitalState = JarbasVitalState()
     private var expression: FaceExpression = FaceExpression.NEUTRO
     private var sleeping: Boolean = false
     private var lastFrameMs: Long = System.currentTimeMillis()
@@ -40,9 +40,13 @@ class JarbasRigView @JvmOverloads constructor(
 
         canvas.save()
         canvas.scale(sx, sy, width * 0.5f, height * 0.55f)
-        renderer.drawScene(canvas, width.toFloat(), height.toFloat(), state, sleeping, expression)
+        runCatching {
+            renderer.drawScene(canvas, width.toFloat(), height.toFloat(), state, sleeping, expression)
+        }
         canvas.restore()
 
-        postInvalidateOnAnimation()
+        if (isAttachedToWindow) {
+            postInvalidateOnAnimation()
+        }
     }
 }
