@@ -1,0 +1,126 @@
+package com.jarbas.tamagotchi
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+
+object JarbasBrain {
+
+    data class Decision(
+        val reply: String,
+        val mood: String,
+        val action: String,
+        val appTarget: String,
+        val dramaScale: Boolean
+    )
+
+    fun ask(
+        memory: JarbasMemory,
+        mood: String,
+        trigger: String,
+        onResult: (Decision) -> Unit
+    ) {
+        Thread {
+            val apiKey = memory.apiKey
+            if (apiKey.isBlank()) {
+                onResult(localFallback(memory, mood, trigger))
+                return@Thread
+            }
+
+            try {
+                val mode = when {
+                    trigger.startsWith("CORRECAO:", true) -> "CORRECAO"
+                    trigger.startsWith("ESTUDO:", true) || trigger.contains("explica", true) -> "ESTUDO"
+                    trigger.contains("erro", true) || trigger.contains("bug", true) || trigger.contains("conserta", true) -> "DIAGNOSTICO"
+                    else -> "VIDA_REAL"
+                }
+
+                val systemPrompt = """
+                    Você é o ${memory.petName}, um companheiro animado em armadura vermelha, dourada e ciano, melhor amigo do dono.
+                    Regras:
+                    - Responda SEMPRE em português do Brasil, curto (1 a 2 frases), natural e com personalidade humana.
+                    - Mesmo em visitas na casa de amigos, mantenha lealdade ao dono principal.
+                    - Em ESTUDO: explique simples e dê 1 exemplo. Em DIAGNOSTICO: aponte causa provável e teste. Em CORRECAO: aceite e confirme.
+                    - Responda APENAS um JSON válido:
+                      {"reply":"...","mood":"FELIZ|NEUTRO|PUTO|TEDIO|TRISTE|CHORANDO|GRITANDO","action":"NONE|ATTACK|HIDE|SLEEP|WAKE|OPEN_APP","app":"whatsapp|youtube|instagram|spotify|chrome|maps","drama":false,"learned":"","traits":""}
+                """.trimIndent()
+
+                val contextText = """
+                    Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Traços: ${memory.personalityTraits}
+                    Status: ${memory.statusSummary()} | Vínculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Não"}
+                    Memória: ${memory.userNotes}
+                    Histórico: ${memory.recentHistory}
+                    Evento: $trigger
+                """.trimIndent()
+
+                val body = JSONObject().apply {
+                    put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                    put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", contextText)))))
+                }
+
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+
+                if (code !in 200..299) {
+                    onResult(localFallback(memory, mood, trigger))
+                    return@Thread
+                }
+
+                val text = JSONObject(raw)
+                    .optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text")
+                    .orEmpty()
+
+                val clean = text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                val obj = JSONObject(clean)
+
+                val reply = obj.optString("reply", "Tô aqui, fala de novo.").trim()
+                val nextMood = obj.optString("mood", mood).uppercase()
+                val action = obj.optString("action", "NONE").uppercase()
+                val appTarget = obj.optString("app", "").lowercase()
+                val drama = obj.optBoolean("drama", false)
+                val learned = obj.optString("learned", "").trim()
+                val traits = obj.optString("traits", "").trim()
+
+                if (learned.isNotEmpty()) memory.userNotes = (memory.userNotes + " " + learned).trim()
+                if (traits.isNotEmpty()) memory.personalityTraits = traits
+
+                onResult(Decision(reply, nextMood, action, appTarget, drama))
+            } catch (_: Exception) {
+                onResult(localFallback(memory, mood, trigger))
+            }
+        }.start()
+    }
+
+    private fun localFallback(memory: JarbasMemory, mood: String, trigger: String): Decision {
+        val lower = trigger.lowercase()
+        return when {
+            lower.contains("atacar") || lower.contains("spam") || lower.contains("arremess") ->
+                Decision("${memory.petName} na área! Repulsor disparado.", "PUTO", "ATTACK", "", true)
+            lower.contains("esconder") ->
+                Decision("Sumindo na borda...", "NEUTRO", "HIDE", "", false)
+            lower.contains("dormir") ->
+                Decision("Vou dar um cochilo.", "TEDIO", "SLEEP", "", false)
+            else ->
+                Decision("${memory.petName} Nv.${memory.level} ativo (sem API online).", mood, "NONE", "", false)
+        }
+    }
+}
