@@ -8,6 +8,8 @@ import java.net.URL
 
 object JarbasBrain {
 
+    private const val GEMINI_MODEL = "gemini-2.0-flash"
+
     data class Decision(
         val reply: String,
         val mood: String,
@@ -22,7 +24,7 @@ object JarbasBrain {
         Thread {
             val apiKey = apiKeyInput.trim()
             if (apiKey.isBlank()) {
-                onResult(false, "API vazia: cole sua chave AIza...")
+                onResult(false, "API vazia: cole sua chave no campo")
                 return@Thread
             }
 
@@ -36,7 +38,7 @@ object JarbasBrain {
                     )
                 }
 
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10000
@@ -53,7 +55,7 @@ object JarbasBrain {
 
                 if (code !in 200..299) {
                     val errMsg = raw.replace("\n", " ").take(120)
-                    onResult(false, "HTTP $code: $errMsg")
+                    onResult(false, "HTTP $code:$errMsg")
                     return@Thread
                 }
 
@@ -68,12 +70,12 @@ object JarbasBrain {
                     .trim()
 
                 if (text.isNotEmpty()) {
-                    onResult(true, "HTTP $code OK: $text")
+                    onResult(true, "HTTP $code OK:$text")
                 } else {
                     onResult(false, "HTTP $code sem texto de retorno")
                 }
             } catch (e: Exception) {
-                onResult(false, "Erro rede: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}")
+                onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
             }
         }.start()
     }
@@ -110,8 +112,8 @@ object JarbasBrain {
                 """.trimIndent()
 
                 val contextText = """
-                    Modo: $mode | Estilo: ${memory.humanStyle} | Tracos: ${memory.personalityTraits}
-                    Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 | Visita: ${if (memory.isVisiting) memory.visitHostName else "Nao"}
+                    Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Tracos:${memory.personalityTraits}
+                    Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Nao"}
                     Memoria: ${memory.userNotes}
                     Historico: ${memory.recentHistory}
                     Evento: $trigger
@@ -122,7 +124,7 @@ object JarbasBrain {
                     put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", contextText)))))
                 }
 
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10000
@@ -183,7 +185,7 @@ object JarbasBrain {
             lower.contains("dormir") ->
                 Decision("Vou dar um cochilo $info.", "TEDIO", "SLEEP", "", false, false, reason)
             else ->
-                Decision("${memory.petName} Nv.${memory.level} offline$info.", mood, "NONE", "", false, false, reason)
+                Decision("${memory.petName} Nv.${memory.level} offline $info.", mood, "NONE", "", false, false, reason)
         }
     }
 }
