@@ -7,7 +7,11 @@ import java.net.URL
 
 object JarbasBrain {
 
-    private const val GEMINI_MODEL = "gemini-4-hydrogen"
+    private val GEMINI_MODELS = listOf(
+        "gemini-4-hydrogen",
+        "gemini-4-argon",
+        "gemini-4-carbon"
+    )
     private const val INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
     data class Decision(
@@ -29,23 +33,18 @@ object JarbasBrain {
             }
 
             try {
-                val body = JSONObject().apply {
-                    put("model", GEMINI_MODEL)
-                    put("input", "Responda apenas: OK")
-                }
-
-                val (code, raw) = postInteractions(apiKey, body.toString())
+                val (code, modelUsed, raw) = callWithRetryAndFallback(apiKey, "Responda apenas: OK")
                 if (code !in 200..299) {
                     val errMsg = raw.replace("\n", " ").take(140)
-                    onResult(false, "HTTP $code:$errMsg")
+                    onResult(false, "HTTP $code ($modelUsed):$errMsg")
                     return@Thread
                 }
 
                 val text = extractOutputText(raw)
                 if (text.isNotEmpty()) {
-                    onResult(true, "HTTP $code OK:$text")
+                    onResult(true, "HTTP $code OK [$modelUsed]:$text")
                 } else {
-                    onResult(false, "HTTP $code sem texto:${raw.take(120)}")
+                    onResult(false, "HTTP $code [$modelUsed] sem texto:${raw.take(120)}")
                 }
             } catch (e: Exception) {
                 onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
@@ -90,14 +89,9 @@ object JarbasBrain {
                     Evento: $trigger
                 """.trimIndent()
 
-                val body = JSONObject().apply {
-                    put("model", GEMINI_MODEL)
-                    put("input", prompt)
-                }
-
-                val (code, raw) = postInteractions(apiKey, body.toString())
+                val (code, modelUsed, raw) = callWithRetryAndFallback(apiKey, prompt)
                 if (code !in 200..299) {
-                    onResult(localFallback(memory, mood, trigger, "HTTP_$code"))
+                    onResult(localFallback(memory, mood, trigger, "HTTP_${code}_$modelUsed"))
                     return@Thread
                 }
 
@@ -112,7 +106,7 @@ object JarbasBrain {
 
                 if (obj == null) {
                     val fallbackReply = clean.ifBlank { "To aqui, fala de novo." }.take(220)
-                    onResult(Decision(fallbackReply, mood, "NONE", "", false, apiOk = true, statusInfo = "HTTP_$code"))
+                    onResult(Decision(fallbackReply, mood, "NONE", "", false, apiOk = true, statusInfo = "HTTP_${code}_$modelUsed"))
                     return@Thread
                 }
 
@@ -127,11 +121,42 @@ object JarbasBrain {
                 if (learned.isNotEmpty()) memory.userNotes = (memory.userNotes + " " + learned).trim()
                 if (traits.isNotEmpty()) memory.personalityTraits = traits
 
-                onResult(Decision(reply, nextMood, action, appTarget, drama, apiOk = true, statusInfo = "HTTP_$code"))
+                onResult(Decision(reply, nextMood, action, appTarget, drama, apiOk = true, statusInfo = "HTTP_${code}_$modelUsed"))
             } catch (e: Exception) {
                 onResult(localFallback(memory, mood, trigger, e.javaClass.simpleName))
             }
         }.start()
+    }
+
+    private fun callWithRetryAndFallback(apiKey: String, inputText: String): Triple<Int, String, String> {
+        var lastCode = 0
+        var lastModel = GEMINI_MODELS.first()
+        var lastRaw = ""
+
+        for (model in GEMINI_MODELS) {
+            lastModel = model
+            val body = JSONObject().apply {
+                put("model", model)
+                put("input", inputText)
+            }.toString()
+
+            var attempt = 0
+            while (attempt < 2) {
+                attempt++
+                val (code, raw) = postInteractions(apiKey, body)
+                lastCode = code
+                lastRaw = raw
+                if (code in 200..299) {
+                    return Triple(code, model, raw)
+                }
+                if (code == 503 || code == 429) {
+                    try { Thread.sleep(700L * attempt) } catch (_: InterruptedException) {}
+                } else {
+                    break
+                }
+            }
+        }
+        return Triple(lastCode, lastModel, lastRaw)
     }
 
     private fun postInteractions(apiKey: String, jsonBody: String): Pair<Int, String> {
