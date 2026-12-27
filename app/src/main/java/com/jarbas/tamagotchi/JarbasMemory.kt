@@ -34,7 +34,7 @@ class JarbasMemory(context: Context) {
 
     val stageName: String
         get() = when {
-            ageDays >= 30 || level >= 12 -> "Lendário"
+            ageDays >= 30 || level >= 12 -> "Lendario"
             ageDays >= 14 || level >= 7 -> "Veterano"
             ageDays >= 3 || level >= 3 -> "Ativo"
             else -> "Recruta"
@@ -106,12 +106,12 @@ class JarbasMemory(context: Context) {
         get() = System.currentTimeMillis() < visitUntilMs && visitHostName.isNotBlank()
 
     var humanStyle: String
-        get() = prefs.getString("human_style", "melhor amigo direto, curioso, aprende com correções")
-            ?: "melhor amigo direto, curioso, aprende com correções"
+        get() = prefs.getString("human_style", "melhor amigo direto, curioso, aprende com correcoes")
+            ?: "melhor amigo direto, curioso, aprende com correcoes"
         set(value) = prefs.edit().putString("human_style", value.take(260)).apply()
 
     var personalityTraits: String
-        get() = prefs.getString("traits", "leal, sarcástico, observador") ?: "leal, sarcástico, observador"
+        get() = prefs.getString("traits", "leal, sarcastico, observador") ?: "leal, sarcastico, observador"
         set(value) = prefs.edit().putString("traits", value.take(220)).apply()
 
     var userNotes: String
@@ -164,12 +164,12 @@ class JarbasMemory(context: Context) {
     }
 
     fun useMedicine(): String {
-        if (medicineCount <= 0) return "Sem remédios! Ganhe um em um joguinho."
+        if (medicineCount <= 0) return "Sem remedios! Ganhe um em um joguinho."
         medicineCount -= 1
         health = (health + 45).coerceAtMost(100)
         hydration = (hydration + 15).coerceAtMost(100)
         bond = (bond + 3).coerceAtMost(100)
-        return "Tomou remédio! Saúde agora em $health%."
+        return "Tomou remedio! Saude agora em $health%."
     }
 
     fun rewardFromMiniGame(score: Int): String {
@@ -179,7 +179,7 @@ class JarbasMemory(context: Context) {
         syncWeaponLevelFromProgress()
         val wonMedicine = score >= 3 || (xp % 2 == 0)
         if (wonMedicine) medicineCount += 1
-        return if (wonMedicine) "+$gainedXp XP e +1 remédio ganho!" else "+$gainedXp XP ganho!"
+        return if (wonMedicine) "+$gainedXp XP e +1 remedio ganho!" else "+$gainedXp XP ganho!"
     }
 
     fun registerStudySession(topic: String) {
@@ -191,8 +191,8 @@ class JarbasMemory(context: Context) {
     fun registerCorrection(wrongThing: String, rightThing: String) {
         intelligence = (intelligence + 4).coerceAtMost(100)
         bond = (bond + 2).coerceAtMost(100)
-        userNotes = (userNotes + " Correção: onde era \"$wrongThing\", o certo é \"$rightThing\".").take(950)
-        appendEvent("CORRECAO", "$wrongThing ->$rightThing")
+        userNotes = (userNotes + " Correcao: onde era \"$wrongThing\", o certo e \"$rightThing\".").take(950)
+        appendEvent("CORRECAO", "$wrongThing -> $rightThing")
     }
 
     fun syncWeaponLevelFromProgress() {
@@ -213,7 +213,7 @@ class JarbasMemory(context: Context) {
         visitHostName = cleanHost
         visitUntilMs = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days.coerceIn(1, 7).toLong())
         addCollectible("Passaporte: Casa de $cleanHost")
-        return "$petName entrou em visita na casa de $cleanHost por$days dia(s)."
+        return "$petName entrou em visita na casa de $cleanHost por $days dia(s)."
     }
 
     fun finishVisitIfExpired(): String? {
@@ -225,7 +225,7 @@ class JarbasMemory(context: Context) {
             bond = (bond + 4).coerceAtMost(100)
             addCollectible("Souvenir: Visita a $host")
             appendEvent("VIAGEM", "Voltou da casa de $host.")
-            return "$petName voltou da casa de$host com souvenir!"
+            return "$petName voltou da casa de $host com souvenir!"
         }
         return null
     }
@@ -241,7 +241,7 @@ class JarbasMemory(context: Context) {
             xp += 8
             "Conheceu $friendName!"
         } catch (_: Exception) {
-            "Código inválido."
+            "Codigo invalido."
         }
     }
 
@@ -254,16 +254,16 @@ class JarbasMemory(context: Context) {
             fam.put(
                 JSONObject().apply {
                     put("child", childName)
-                    put("parents", "$petName +$partnerName")
+                    put("parents", "$petName + $partnerName")
                     put("createdAt", System.currentTimeMillis())
                 }
             )
             prefs.edit().putString("family_json", fam.toString()).apply()
             bond = (bond + 10).coerceAtMost(100)
             xp += 15
-            "Família criada: $childName ($petName +$partnerName)!"
+            "Familia criada: $childName ($petName + $partnerName)!"
         } catch (_: Exception) {
-            "Código inválido."
+            "Codigo invalido."
         }
     }
 
@@ -274,12 +274,12 @@ class JarbasMemory(context: Context) {
             wins += 1
             xp += 18
             syncWeaponLevelFromProgress()
-            addCollectible("Troféu: Venceu $rivalName")
-            "Vitória contra $rivalName! +18 XP e troféu."
+            addCollectible("Trofeu: Venceu $rivalName")
+            "Vitoria contra $rivalName! +18 XP e trofeu."
         } else {
             health = (health - 22).coerceAtLeast(10)
             xp += 5
-            "Derrota contra $rivalName. Saúde: $health%."
+            "Derrota contra $rivalName. Saude: $health%."
         }
     }
 
@@ -299,7 +299,7 @@ class JarbasMemory(context: Context) {
     fun appendEvent(role: String, text: String) {
         val clean = text.replace("\n", " ").trim()
         if (clean.isEmpty()) return
-        recentHistory = (recentHistory + "\n" + "$role:$clean").takeLast(1200)
+        recentHistory = (recentHistory + "\n" + "$role: $clean").takeLast(1200)
     }
 
     fun learnFromUserSpeech(speech: String) {
@@ -309,13 +309,13 @@ class JarbasMemory(context: Context) {
                 userNotes = (userNotes + " " + fact).trim()
             }
         }
-        if (lower.contains("meu nome é ") || lower.contains("me chamo ")) addFact("Nome citado: \"$speech\".")
+        if (lower.contains("meu nome e ") || lower.contains("me chamo ")) addFact("Nome citado: \"$speech\".")
         if (lower.contains("gosto de ") || lower.contains("amo ")) addFact("Curte: \"$speech\".")
-        if (lower.contains("odeio ") || lower.contains("não curto ")) addFact("Não curte: \"$speech\".")
+        if (lower.contains("odeio ") || lower.contains("nao curto ")) addFact("Nao curte: \"$speech\".")
     }
 
     fun statusSummary(): String =
-        "Nome: $petName \vert{} Idade:${ageDays}d ($stageName) \vert{} Fome:$hunger% | Água: $hydration\% \vert{} Saúde: $health% | INT: $intelligence \vert{} Arma: Nv.$weaponLevel"
+        "Nome: $petName | Idade: ${ageDays}d ($stageName) | Fome: $hunger% | Agua: $hydration% | Saude: $health% | INT: $intelligence | Arma: Nv $weaponLevel"
 
     fun clearMemoryKeepKey() {
         val savedKey = apiKey
