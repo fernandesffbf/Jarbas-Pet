@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.random.Random
 
 object JarbasBrain {
 
@@ -33,21 +34,28 @@ object JarbasBrain {
             }
 
             try {
-                val (code, modelUsed, raw) = callWithRetryAndFallback(apiKey, "Responda apenas: OK")
+                val model = GEMINI_MODELS.first()
+                val body = JSONObject().apply {
+                    put("model", model)
+                    put("input", "Responda apenas: OK")
+                }.toString()
+
+                val (code, raw) = postInteractions(apiKey, body, readTimeoutMs = 35000)
                 if (code !in 200..299) {
                     val errMsg = raw.replace("\n", " ").take(140)
-                    onResult(false, "HTTP $code ($modelUsed):$errMsg")
+                    onResult(false, "HTTP $code ($model):$errMsg")
                     return@Thread
                 }
 
                 val text = extractOutputText(raw)
                 if (text.isNotEmpty()) {
-                    onResult(true, "HTTP $code OK [$modelUsed]:$text")
+                    onResult(true, "HTTP $code OK [$model]:$text")
                 } else {
-                    onResult(false, "HTTP $code [$modelUsed] sem texto:${raw.take(120)}")
+                    onResult(false, "HTTP $code [$model] sem texto:${raw.take(120)}")
                 }
             } catch (e: Exception) {
-                onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
+                val msg = e.message.orEmpty().ifBlank { "sem detalhe" }.take(80)
+                onResult(false, "Erro rede: ${e.javaClass.simpleName} ($msg)")
             }
         }.start()
     }
@@ -59,7 +67,7 @@ object JarbasBrain {
         onResult: (Decision) -> Unit
     ) {
         Thread {
-            val apiKey = memory.apiKey
+            val apiKey = memory.apiKey.trim()
             if (apiKey.isBlank()) {
                 onResult(localFallback(memory, mood, trigger, "SEM_CHAVE"))
                 return@Thread
@@ -143,14 +151,15 @@ object JarbasBrain {
             var attempt = 0
             while (attempt < 2) {
                 attempt++
-                val (code, raw) = postInteractions(apiKey, body)
+                val (code, raw) = postInteractions(apiKey, body, readTimeoutMs = 25000)
                 lastCode = code
                 lastRaw = raw
                 if (code in 200..299) {
                     return Triple(code, model, raw)
                 }
                 if (code == 503 || code == 429) {
-                    try { Thread.sleep(700L * attempt) } catch (_: InterruptedException) {}
+                    val backoffMs = (900L * attempt) + Random.nextLong(150L, 450L)
+                    try { Thread.sleep(backoffMs) } catch (_: InterruptedException) {}
                 } else {
                     break
                 }
@@ -159,23 +168,30 @@ object JarbasBrain {
         return Triple(lastCode, lastModel, lastRaw)
     }
 
-    private fun postInteractions(apiKey: String, jsonBody: String): Pair<Int, String> {
+    private fun postInteractions(
+        apiKey: String,
+        jsonBody: String,
+        readTimeoutMs: Int = 25000
+    ): Pair<Int, String> {
         val url = URL(INTERACTIONS_URL)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 20000
+            connectTimeout = 12000
+            readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("x-goog-api-key", apiKey)
         }
 
-        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        conn.disconnect()
-        return code to raw
+        try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            return code to raw
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun extractOutputText(raw: String): String {
