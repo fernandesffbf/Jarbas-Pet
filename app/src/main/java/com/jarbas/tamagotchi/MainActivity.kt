@@ -14,13 +14,11 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private val io = Executors.newSingleThreadExecutor()
-    private lateinit var engine: JarbasAutonomousEngine
+    private var engine: JarbasAutonomousEngine? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.panel_life_slots)
-
-        engine = JarbasAutonomousEngine(this)
 
         val tvTitle = findViewById<TextView>(R.id.tv_panel_title)
         val btnTest = findViewById<Button>(R.id.btn_test_api)
@@ -28,7 +26,13 @@ class MainActivity : AppCompatActivity() {
         val btnGame = findViewById<Button>(R.id.btn_minigame)
         val lvSlots = findViewById<ListView>(R.id.lv_api_slots)
 
-        refreshSlotsList(lvSlots)
+        try {
+            engine = JarbasAutonomousEngine(this)
+            refreshSlotsList(lvSlots)
+        } catch (ex: Throwable) {
+            tvTitle.text = "Erro ao iniciar motor: ${ex.javaClass.simpleName}: ${ex.message}"
+            return
+        }
 
         if (Settings.canDrawOverlays(this)) {
             runCatching { startService(Intent(this, OverlayService::class.java)) }
@@ -45,37 +49,44 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnTest.setOnClickListener {
+            val eng = engine ?: return@setOnClickListener
             btnTest.isEnabled = false
             io.execute {
-                val msg = engine.testApiSlotsNow()
+                val msg = runCatching { eng.testApiSlotsNow() }
+                    .getOrElse { "Falha API: ${it.message}" }
                 runOnUiThread {
                     tvTitle.text = msg
                     btnTest.isEnabled = true
-                    refreshSlotsList(lvSlots)
+                    runCatching { refreshSlotsList(lvSlots) }
                 }
             }
         }
 
         btnClean.setOnClickListener {
+            val eng = engine ?: return@setOnClickListener
             io.execute {
-                val s = engine.tamagotchi.cleanPass()
-                engine.animator.trigger(BodyState.CLEANING, 900L)
-                runOnUiThread {
-                    tvTitle.text = "Higiene ${s.hygiene.toInt()}% | Passadas: ${s.pendingCleanPasses}"
-                }
+                val txt = runCatching {
+                    val s = eng.tamagotchi.cleanPass()
+                    eng.animator.trigger(BodyState.CLEANING, 900L)
+                    "Higiene ${s.hygiene.toInt()}% | Passadas: ${s.pendingCleanPasses}"
+                }.getOrElse { "Falha ao limpar: ${it.message}" }
+                runOnUiThread { tvTitle.text = txt }
             }
         }
 
         btnGame.setOnClickListener {
+            val eng = engine ?: return@setOnClickListener
             io.execute {
-                val res = engine.runMiniGameMatch()
+                val res = runCatching { eng.runMiniGameMatch() }
+                    .getOrElse { "Falha no jogo: ${it.message}" }
                 runOnUiThread { tvTitle.text = res }
             }
         }
     }
 
     private fun refreshSlotsList(listView: ListView) {
-        val slots = engine.shield.loadSlots()
+        val eng = engine ?: return
+        val slots = eng.shield.loadSlots()
         val labels = if (slots.isEmpty()) {
             listOf("Nenhum slot cadastrado (modo offline ativo)")
         } else {
@@ -85,7 +96,7 @@ class MainActivity : AppCompatActivity() {
                     System.currentTimeMillis() < slot.quarantineUntilMs -> "QUARENTENA"
                     else -> "OK"
                 }
-                "${slot.label} [${slot.dialect}] ${engine.shield.maskKey(slot.apiKey)} — $status"
+                "${slot.label} [${slot.dialect}] ${eng.shield.maskKey(slot.apiKey)} — $status"
             }
         }
         listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
