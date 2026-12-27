@@ -15,10 +15,20 @@ class MainActivity : AppCompatActivity() {
 
     private val io = Executors.newSingleThreadExecutor()
     private var engine: JarbasAutonomousEngine? = null
+    private var askedOverlayOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.panel_life_slots)
+
+        try {
+            setContentView(R.layout.panel_life_slots)
+        } catch (ex: Throwable) {
+            setContentView(TextView(this).apply {
+                text = "Falha no layout: ${ex.javaClass.simpleName}: ${ex.message}"
+                setPadding(32, 32, 32, 32)
+            })
+            return
+        }
 
         val tvTitle = findViewById<TextView>(R.id.tv_panel_title)
         val btnTest = findViewById<Button>(R.id.btn_test_api)
@@ -34,19 +44,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (Settings.canDrawOverlays(this)) {
-            runCatching { startService(Intent(this, OverlayService::class.java)) }
-        } else {
-            tvTitle.text = "Ative 'Sobrepor a outros apps' para o overlay"
-            runCatching {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        }
+        syncOverlayState(tvTitle)
 
         btnTest.setOnClickListener {
             val eng = engine ?: return@setOnClickListener
@@ -80,6 +78,30 @@ class MainActivity : AppCompatActivity() {
                 val res = runCatching { eng.runMiniGameMatch() }
                     .getOrElse { "Falha no jogo: ${it.message}" }
                 runOnUiThread { tvTitle.text = res }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        findViewById<TextView?>(R.id.tv_panel_title)?.let { syncOverlayState(it) }
+    }
+
+    private fun syncOverlayState(tvTitle: TextView) {
+        if (Settings.canDrawOverlays(this)) {
+            runCatching { startService(Intent(this, OverlayService::class.java)) }
+        } else {
+            tvTitle.text = "Ative 'Aparecer sobre outros' nas configs do app"
+            if (!askedOverlayOnce) {
+                askedOverlayOnce = true
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
             }
         }
     }
