@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">J.A.R.B.A.S.</string>
+    <string name="jarbas_panel_title">Painel de Vida &amp; Slots</string>
+    <string name="jarbas_revoke_key_notice">Revogue qualquer chave sk-or-... exposta antes de testar API.</string>
+    <string name="jarbas_test_api">Testar API</string>
+    <string name="jarbas_clean_pass">Limpar (1 passada)</string>
+    <string name="jarbas_minigame">Jogar no Quarto</string>
+    <color name="jarbas_bg_dark">#111827</color>
 </resources>
