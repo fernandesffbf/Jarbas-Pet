@@ -1,7 +1,9 @@
 package com.jarbas.tamagotchi
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ListView
@@ -27,7 +29,20 @@ class MainActivity : AppCompatActivity() {
         val lvSlots = findViewById<ListView>(R.id.lv_api_slots)
 
         refreshSlotsList(lvSlots)
-        startService(Intent(this, OverlayService::class.java))
+
+        if (Settings.canDrawOverlays(this)) {
+            runCatching { startService(Intent(this, OverlayService::class.java)) }
+        } else {
+            tvTitle.text = "Ative 'Sobrepor a outros apps' para o overlay"
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+        }
 
         btnTest.setOnClickListener {
             btnTest.isEnabled = false
@@ -65,7 +80,11 @@ class MainActivity : AppCompatActivity() {
             listOf("Nenhum slot cadastrado (modo offline ativo)")
         } else {
             slots.map { slot ->
-                val status = if (!slot.enabled) "PAUSADO" else if (System.currentTimeMillis() < slot.quarantineUntilMs) "QUARENTENA" else "OK"
+                val status = when {
+                    !slot.enabled -> "PAUSADO"
+                    System.currentTimeMillis() < slot.quarantineUntilMs -> "QUARENTENA"
+                    else -> "OK"
+                }
                 "${slot.label} [${slot.dialect}] ${engine.shield.maskKey(slot.apiKey)} — $status"
             }
         }
