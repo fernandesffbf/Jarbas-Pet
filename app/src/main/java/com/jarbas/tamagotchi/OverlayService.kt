@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -51,6 +52,11 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         bridge = OverlayControllerBridge(this)
         engine = JarbasAutonomousEngine(this)
@@ -101,7 +107,7 @@ class OverlayService : Service() {
                     if (engine.bubbleMenu.isDragGesture(dx, dy)) {
                         p.x = (initX + dx.toInt()).coerceAtLeast(0)
                         p.y = (initY + dy.toInt()).coerceAtLeast(0)
-                        wm.updateViewLayout(v, p)
+                        runCatching { wm.updateViewLayout(v, p) }
                     }
                     true
                 }
@@ -162,8 +168,12 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(tickRunnable)
-        sensorManager.unregisterListener(shakeDetector)
-        voice.shutdown()
+        if (::sensorManager.isInitialized && ::shakeDetector.isInitialized) {
+            sensorManager.unregisterListener(shakeDetector)
+        }
+        if (::voice.isInitialized) {
+            voice.shutdown()
+        }
         runCatching { bubbleView?.let { wm.removeView(it) } }
         io.shutdown()
         super.onDestroy()
