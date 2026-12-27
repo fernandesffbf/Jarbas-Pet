@@ -53,7 +53,7 @@ object JarbasBrain {
 
                 if (code !in 200..299) {
                     val errMsg = raw.replace("\n", " ").take(120)
-                    onResult(false, "HTTP $code:$errMsg")
+                    onResult(false, "HTTP $code: $errMsg")
                     return@Thread
                 }
 
@@ -68,12 +68,12 @@ object JarbasBrain {
                     .trim()
 
                 if (text.isNotEmpty()) {
-                    onResult(true, "HTTP $code OK:$text")
+                    onResult(true, "HTTP $code OK: $text")
                 } else {
                     onResult(false, "HTTP $code sem texto de retorno")
                 }
             } catch (e: Exception) {
-                onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
+                onResult(false, "Erro rede: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}")
             }
         }.start()
     }
@@ -110,8 +110,8 @@ object JarbasBrain {
                 """.trimIndent()
 
                 val contextText = """
-                    Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Tracos:${memory.personalityTraits}
-                    Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Nao"}
+                    Modo: $mode | Estilo: ${memory.humanStyle} | Tracos: ${memory.personalityTraits}
+                    Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 | Visita: ${if (memory.isVisiting) memory.visitHostName else "Nao"}
                     Memoria: ${memory.userNotes}
                     Historico: ${memory.recentHistory}
                     Evento: $trigger
@@ -183,7 +183,7 @@ object JarbasBrain {
             lower.contains("dormir") ->
                 Decision("Vou dar um cochilo $info.", "TEDIO", "SLEEP", "", false, false, reason)
             else ->
-                Decision("${memory.petName} Nv.${memory.level} offline $info.", mood, "NONE", "", false, false, reason)
+                Decision("${memory.petName} Nv.${memory.level} offline$info.", mood, "NONE", "", false, false, reason)
         }
     }
 }
