@@ -13,8 +13,70 @@ object JarbasBrain {
         val mood: String,
         val action: String,
         val appTarget: String,
-        val dramaScale: Boolean
+        val dramaScale: Boolean,
+        val apiOk: Boolean = false,
+        val statusInfo: String = ""
     )
+
+    fun testApi(apiKeyInput: String, onResult: (Boolean, String) -> Unit) {
+        Thread {
+            val apiKey = apiKeyInput.trim()
+            if (apiKey.isBlank()) {
+                onResult(false, "API vazia: cole sua chave AIza...")
+                return@Thread
+            }
+
+            try {
+                val body = JSONObject().apply {
+                    put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Responda apenas: OK")))
+                        )
+                    )
+                }
+
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+
+                if (code !in 200..299) {
+                    val errMsg = raw.replace("\n", " ").take(120)
+                    onResult(false, "HTTP $code:$errMsg")
+                    return@Thread
+                }
+
+                val text = JSONObject(raw)
+                    .optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text")
+                    .orEmpty()
+                    .trim()
+
+                if (text.isNotEmpty()) {
+                    onResult(true, "HTTP $code OK:$text")
+                } else {
+                    onResult(false, "HTTP $code sem texto de retorno")
+                }
+            } catch (e: Exception) {
+                onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
+            }
+        }.start()
+    }
 
     fun ask(
         memory: JarbasMemory,
@@ -25,7 +87,7 @@ object JarbasBrain {
         Thread {
             val apiKey = memory.apiKey
             if (apiKey.isBlank()) {
-                onResult(localFallback(memory, mood, trigger))
+                onResult(localFallback(memory, mood, trigger, "SEM_CHAVE"))
                 return@Thread
             }
 
@@ -38,20 +100,20 @@ object JarbasBrain {
                 }
 
                 val systemPrompt = """
-                    Você é o ${memory.petName}, um companheiro animado em armadura vermelha, dourada e ciano, melhor amigo do dono.
+                    Voce e o ${memory.petName}, um companheiro animado em armadura vermelha, dourada e ciano, melhor amigo do dono.
                     Regras:
-                    - Responda SEMPRE em português do Brasil, curto (1 a 2 frases), natural e com personalidade humana.
+                    - Responda SEMPRE em portugues do Brasil, curto (1 a 2 frases), natural e com personalidade humana.
                     - Mesmo em visitas na casa de amigos, mantenha lealdade ao dono principal.
-                    - Em ESTUDO: explique simples e dê 1 exemplo. Em DIAGNOSTICO: aponte causa provável e teste. Em CORRECAO: aceite e confirme.
-                    - Responda APENAS um JSON válido:
+                    - Em ESTUDO: explique simples e de 1 exemplo. Em DIAGNOSTICO: aponte causa provavel e teste. Em CORRECAO: aceite e confirme.
+                    - Responda APENAS um JSON valido:
                       {"reply":"...","mood":"FELIZ|NEUTRO|PUTO|TEDIO|TRISTE|CHORANDO|GRITANDO","action":"NONE|ATTACK|HIDE|SLEEP|WAKE|OPEN_APP","app":"whatsapp|youtube|instagram|spotify|chrome|maps","drama":false,"learned":"","traits":""}
                 """.trimIndent()
 
                 val contextText = """
-                    Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Traços: ${memory.personalityTraits}
-                    Status: ${memory.statusSummary()} | Vínculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Não"}
-                    Memória: ${memory.userNotes}
-                    Histórico: ${memory.recentHistory}
+                    Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Tracos:${memory.personalityTraits}
+                    Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Nao"}
+                    Memoria: ${memory.userNotes}
+                    Historico: ${memory.recentHistory}
                     Evento: $trigger
                 """.trimIndent()
 
@@ -76,7 +138,7 @@ object JarbasBrain {
                 conn.disconnect()
 
                 if (code !in 200..299) {
-                    onResult(localFallback(memory, mood, trigger))
+                    onResult(localFallback(memory, mood, trigger, "HTTP_$code"))
                     return@Thread
                 }
 
@@ -92,7 +154,7 @@ object JarbasBrain {
                 val clean = text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
                 val obj = JSONObject(clean)
 
-                val reply = obj.optString("reply", "Tô aqui, fala de novo.").trim()
+                val reply = obj.optString("reply", "To aqui, fala de novo.").trim()
                 val nextMood = obj.optString("mood", mood).uppercase()
                 val action = obj.optString("action", "NONE").uppercase()
                 val appTarget = obj.optString("app", "").lowercase()
@@ -103,24 +165,25 @@ object JarbasBrain {
                 if (learned.isNotEmpty()) memory.userNotes = (memory.userNotes + " " + learned).trim()
                 if (traits.isNotEmpty()) memory.personalityTraits = traits
 
-                onResult(Decision(reply, nextMood, action, appTarget, drama))
-            } catch (_: Exception) {
-                onResult(localFallback(memory, mood, trigger))
+                onResult(Decision(reply, nextMood, action, appTarget, drama, apiOk = true, statusInfo = "HTTP_$code"))
+            } catch (e: Exception) {
+                onResult(localFallback(memory, mood, trigger, e.javaClass.simpleName))
             }
         }.start()
     }
 
-    private fun localFallback(memory: JarbasMemory, mood: String, trigger: String): Decision {
+    private fun localFallback(memory: JarbasMemory, mood: String, trigger: String, reason: String): Decision {
         val lower = trigger.lowercase()
+        val info = "[$reason]"
         return when {
             lower.contains("atacar") || lower.contains("spam") || lower.contains("arremess") ->
-                Decision("${memory.petName} na área! Repulsor disparado.", "PUTO", "ATTACK", "", true)
+                Decision("${memory.petName} na area! Repulsor disparado $info.", "PUTO", "ATTACK", "", true, false, reason)
             lower.contains("esconder") ->
-                Decision("Sumindo na borda...", "NEUTRO", "HIDE", "", false)
+                Decision("Sumindo na borda $info...", "NEUTRO", "HIDE", "", false, false, reason)
             lower.contains("dormir") ->
-                Decision("Vou dar um cochilo.", "TEDIO", "SLEEP", "", false)
+                Decision("Vou dar um cochilo $info.", "TEDIO", "SLEEP", "", false, false, reason)
             else ->
-                Decision("${memory.petName} Nv.${memory.level} ativo (sem API online).", mood, "NONE", "", false)
+                Decision("${memory.petName} Nv.${memory.level} offline $info.", mood, "NONE", "", false, false, reason)
         }
     }
 }
