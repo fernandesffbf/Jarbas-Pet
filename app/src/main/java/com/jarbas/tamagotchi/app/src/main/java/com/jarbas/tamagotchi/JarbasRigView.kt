@@ -1,233 +1,327 @@
 package com.jarbas.tamagotchi
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
-import android.graphics.Shader
-import android.util.AttributeSet
-import android.view.View
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-class JarbasRigView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null
-) : View(context, attrs) {
+class JarbasMemory(context: Context) {
 
-    var facing: Float = 1f
-    var stepPhase: Float = 0f
-    var mood: String = "NEUTRO"
-    var isMoving: Boolean = false
-    var isSleeping: Boolean = false
-    var isCrying: Boolean = false
-    var isSick: Boolean = false
-    var attackPose: Boolean = false
-    var hopOffset: Float = 0f
-    var blinkFactor: Float = 1f
+    private val prefs = context.getSharedPreferences("jarbas_memory_v4", Context.MODE_PRIVATE)
 
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 5.5f
-        color = Color.parseColor("#11141C")
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
+    var apiKey: String
+        get() = prefs.getString("gemini_api_key", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("gemini_api_key", value.trim()).apply()
 
-    private val redArmor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#C92A2A")
-    }
+    var petName: String
+        get() = prefs.getString("pet_name", "Jarbas")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Jarbas"
+        set(value) = prefs.edit().putString("pet_name", value.trim().take(24).ifEmpty { "Jarbas" }).apply()
 
-    private val darkArmor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#871919")
-    }
-
-    private val goldArmor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#F5B700")
-    }
-
-    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#44FFFFFF")
-    }
-
-    private val visorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#00E5FF")
-    }
-
-    private val tearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#4FC3F7")
-    }
-
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#58000000")
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val cx = width / 2f
-        val baseY = height * 0.86f
-
-        val energyColor = when {
-            isSick -> Color.parseColor("#9CCC65")
-            isCrying || mood == "TRISTE" -> Color.parseColor("#5E8BFF")
-            mood == "PUTO" || mood == "GRITANDO" -> Color.parseColor("#FF3B5C")
-            mood == "FELIZ" -> Color.parseColor("#00FF9D")
-            mood == "TEDIO" -> Color.parseColor("#FFB800")
-            else -> Color.parseColor("#00E5FF")
+    var createdAtMs: Long
+        get() {
+            val existing = prefs.getLong("created_at_ms", 0L)
+            if (existing == 0L) {
+                val now = System.currentTimeMillis()
+                prefs.edit().putLong("created_at_ms", now).apply()
+                return now
+            }
+            return existing
         }
-        visorPaint.color = energyColor
+        set(value) = prefs.edit().putLong("created_at_ms", value).apply()
 
-        val shadowScale = (1f - abs(hopOffset) / 65f).coerceIn(0.45f, 1f)
-        canvas.save()
-        canvas.scale(shadowScale, shadowScale, cx, baseY + 14f)
-        canvas.drawOval(cx - 58f, baseY + 3f, cx + 58f, baseY + 23f, shadowPaint)
-        canvas.restore()
+    val ageDays: Int
+        get() = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - createdAtMs).coerceAtLeast(0L)).toInt()
 
-        canvas.save()
-        canvas.translate(cx, baseY + hopOffset)
-        canvas.scale(facing, 1f)
-
-        val strideAmp = when {
-            isSick -> 10f
-            isMoving -> 34f
-            else -> 4f
-        }
-        val legAngle = sin(stepPhase) * strideAmp
-        val armAngle = cos(stepPhase) * strideAmp
-
-        drawLimb(canvas, -19f, -54f, -legAngle, 46f, 24f, darkArmor)
-        drawLimb(canvas, 19f, -54f, legAngle, 48f, 26f, redArmor)
-        drawLimb(canvas, -42f, -94f, armAngle * 0.85f, 44f, 20f, darkArmor)
-
-        canvas.save()
-        val lean = if (isMoving && !isSick) 10f else 0f
-        canvas.rotate(if (isSleeping) 12f else lean, 0f, -54f)
-
-        val torso = Path().apply {
-            moveTo(-37f, -104f)
-            quadTo(0f, -116f, 37f, -104f)
-            lineTo(29f, -49f)
-            quadTo(0f, -42f, -29f, -49f)
-            close()
-        }
-        canvas.drawPath(torso, redArmor)
-        canvas.drawPath(torso, outline)
-
-        canvas.drawRoundRect(-33f, -98f, -19f, -56f, 5f, 5f, goldArmor)
-        canvas.drawRoundRect(19f, -98f, 33f, -56f, 5f, 5f, goldArmor)
-
-        val pulse = 11.5f + sin(stepPhase * 1.6f) * 2.4f
-        val glow = RadialGradient(0f, -78f, pulse * 2.3f, energyColor, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = glow }
-        canvas.drawCircle(0f, -78f, pulse * 2.3f, glowPaint)
-        canvas.drawCircle(0f, -78f, pulse, visorPaint)
-        canvas.drawCircle(0f, -78f, pulse, outline)
-
-        val frontArmAngle = when {
-            attackPose -> -86f
-            isSleeping -> 26f
-            else -> -armAngle * 0.85f
-        }
-        drawLimb(canvas, 42f, -94f, frontArmAngle, 46f, 22f, redArmor)
-
-        canvas.save()
-        canvas.translate(0f, -112f)
-        val headTilt = when {
-            isSleeping -> 24f
-            isCrying -> 10f
-            mood == "PUTO" || mood == "GRITANDO" -> -4f
-            else -> sin(stepPhase * 0.55f) * 6f
-        }
-        canvas.rotate(headTilt)
-
-        val head = Path().apply {
-            moveTo(-55f, -28f)
-            cubicTo(-55f, -80f, 55f, -80f, 55f, -28f)
-            cubicTo(55f, 12f, 29f, 27f, 0f, 27f)
-            cubicTo(-29f, 27f, -55f, 12f, -55f, -28f)
-            close()
-        }
-        canvas.drawPath(head, redArmor)
-        canvas.drawPath(head, outline)
-
-        canvas.drawOval(-36f, -64f, -10f, -48f, highlightPaint)
-
-        val faceplate = Path().apply {
-            moveTo(-34f, -38f)
-            lineTo(-8f, -38f)
-            lineTo(0f, -22f)
-            lineTo(8f, -38f)
-            lineTo(34f, -38f)
-            lineTo(28f, 6f)
-            lineTo(0f, 20f)
-            lineTo(-28f, 6f)
-            close()
-        }
-        canvas.drawPath(faceplate, goldArmor)
-        canvas.drawPath(faceplate, outline)
-
-        val h = if (isSleeping) 2.5f else (when (mood) {
-            "PUTO", "GRITANDO" -> 6.5f
-            "FELIZ" -> 12f
-            else -> 9.5f
-        } * blinkFactor.coerceIn(0.1f, 1f))
-
-        val browTilt = when (mood) {
-            "PUTO", "GRITANDO" -> 4f
-            "TRISTE", "CHORANDO" -> -4f
-            else -> 0f
+    val stageName: String
+        get() = when {
+            ageDays >= 30 || level >= 12 -> "Lendário"
+            ageDays >= 14 || level >= 7 -> "Veterano"
+            ageDays >= 3 || level >= 3 -> "Ativo"
+            else -> "Recruta"
         }
 
-        canvas.save()
-        canvas.rotate(browTilt, -17f, -14f)
-        canvas.drawRoundRect(-29f, -19f, -6f, -19f + h, 4f, 4f, visorPaint)
-        canvas.restore()
+    var xp: Int
+        get() = prefs.getInt("xp", 0)
+        set(value) = prefs.edit().putInt("xp", value.coerceAtLeast(0)).apply()
 
-        canvas.save()
-        canvas.rotate(-browTilt, 17f, -14f)
-        canvas.drawRoundRect(6f, -19f, 29f, -19f + h, 4f, 4f, visorPaint)
-        canvas.restore()
+    val level: Int
+        get() = 1 + (xp / 25)
 
-        if (isCrying) {
-            val dropY = (stepPhase * 12f) % 28f
-            canvas.drawOval(-25f, -8f + dropY, -18f, 2f + dropY, tearPaint)
-            canvas.drawOval(18f, -8f + dropY, 25f, 2f + dropY, tearPaint)
+    var bond: Int
+        get() = prefs.getInt("bond", 60)
+        set(value) = prefs.edit().putInt("bond", value.coerceIn(0, 100)).apply()
+
+    var health: Int
+        get() = prefs.getInt("health", 100)
+        set(value) = prefs.edit().putInt("health", value.coerceIn(0, 100)).apply()
+
+    var hunger: Int
+        get() = prefs.getInt("hunger", 85)
+        set(value) = prefs.edit().putInt("hunger", value.coerceIn(0, 100)).apply()
+
+    var hydration: Int
+        get() = prefs.getInt("hydration", 85)
+        set(value) = prefs.edit().putInt("hydration", value.coerceIn(0, 100)).apply()
+
+    var loneliness: Int
+        get() = prefs.getInt("loneliness", 15)
+        set(value) = prefs.edit().putInt("loneliness", value.coerceIn(0, 100)).apply()
+
+    var boredom: Int
+        get() = prefs.getInt("boredom", 15)
+        set(value) = prefs.edit().putInt("boredom", value.coerceIn(0, 100)).apply()
+
+    var intelligence: Int
+        get() = prefs.getInt("intelligence", 10)
+        set(value) = prefs.edit().putInt("intelligence", value.coerceIn(0, 100)).apply()
+
+    var weaponLevel: Int
+        get() = prefs.getInt("weapon_level", 1)
+        set(value) = prefs.edit().putInt("weapon_level", value.coerceIn(1, 10)).apply()
+
+    var medicineCount: Int
+        get() = prefs.getInt("medicine_count", 0)
+        set(value) = prefs.edit().putInt("medicine_count", value.coerceAtLeast(0)).apply()
+
+    var wins: Int
+        get() = prefs.getInt("duel_wins", 0)
+        set(value) = prefs.edit().putInt("duel_wins", value.coerceAtLeast(0)).apply()
+
+    var totalInteractions: Int
+        get() = prefs.getInt("total_interactions", 0)
+        set(value) = prefs.edit().putInt("total_interactions", value).apply()
+
+    val isSick: Boolean
+        get() = health < 35
+
+    var visitHostName: String
+        get() = prefs.getString("visit_host", "") ?: ""
+        set(value) = prefs.edit().putString("visit_host", value).apply()
+
+    var visitUntilMs: Long
+        get() = prefs.getLong("visit_until_ms", 0L)
+        set(value) = prefs.edit().putLong("visit_until_ms", value).apply()
+
+    val isVisiting: Boolean
+        get() = System.currentTimeMillis() < visitUntilMs && visitHostName.isNotBlank()
+
+    var humanStyle: String
+        get() = prefs.getString("human_style", "melhor amigo direto, curioso, aprende com correções")
+            ?: "melhor amigo direto, curioso, aprende com correções"
+        set(value) = prefs.edit().putString("human_style", value.take(260)).apply()
+
+    var personalityTraits: String
+        get() = prefs.getString("traits", "leal, sarcástico, observador") ?: "leal, sarcástico, observador"
+        set(value) = prefs.edit().putString("traits", value.take(220)).apply()
+
+    var userNotes: String
+        get() = prefs.getString("user_notes", "Melhor amigo: ainda se conhecendo.") ?: ""
+        set(value) = prefs.edit().putString("user_notes", value.take(950)).apply()
+
+    var recentHistory: String
+        get() = prefs.getString("recent_history", "") ?: ""
+        set(value) = prefs.edit().putString("recent_history", value.takeLast(1200)).apply()
+
+    private var lastNeedsTickMs: Long
+        get() = prefs.getLong("last_needs_tick_ms", System.currentTimeMillis())
+        set(value) = prefs.edit().putLong("last_needs_tick_ms", value).apply()
+
+    fun tickNeeds() {
+        val now = System.currentTimeMillis()
+        val elapsedMin = TimeUnit.MILLISECONDS.toMinutes((now - lastNeedsTickMs).coerceAtLeast(0L)).toInt()
+        if (elapsedMin <= 0) return
+        val step = (elapsedMin / 10).coerceAtLeast(1)
+        hunger = (hunger - step * 2).coerceAtLeast(0)
+        hydration = (hydration - step * 3).coerceAtLeast(0)
+        loneliness = (loneliness + step * 3).coerceAtMost(100)
+        boredom = (boredom + step * 4).coerceAtMost(100)
+        if (hunger < 15 || hydration < 15) {
+            health = (health - step * 4).coerceAtLeast(5)
         }
-
-        canvas.restore()
-        canvas.restore()
-        canvas.restore()
+        lastNeedsTickMs = now
     }
 
-    private fun drawLimb(
-        canvas: Canvas,
-        pivotX: Float,
-        pivotY: Float,
-        angleDeg: Float,
-        length: Float,
-        thickness: Float,
-        paint: Paint
-    ) {
-        canvas.save()
-        canvas.translate(pivotX, pivotY)
-        canvas.rotate(angleDeg)
-        canvas.drawRoundRect(-thickness / 2f, 0f, thickness / 2f, length, 10f, 10f, paint)
-        canvas.drawRoundRect(-thickness / 2f, 0f, thickness / 2f, length, 10f, 10f, outline)
-        canvas.drawRoundRect(
-            -thickness / 2f - 1f, length - 13f,
-            thickness / 2f + 1f, length + 4f,
-            6f, 6f, goldArmor
-        )
-        canvas.restore()
+    fun computeEmotionalState(): String = when {
+        hunger < 20 || hydration < 20 -> "FOME_CRISE"
+        loneliness > 75 && bond < 45 -> "CHORANDO"
+        loneliness > 70 || boredom > 80 -> "GRITANDO"
+        isSick -> "TRISTE"
+        bond < 25 -> "PUTO"
+        bond > 75 && hunger > 50 -> "FELIZ"
+        else -> "NEUTRO"
+    }
+
+    fun feed() {
+        hunger = (hunger + 35).coerceAtMost(100)
+        bond = (bond + 3).coerceAtMost(100)
+        xp += 2
+    }
+
+    fun hydrate() {
+        hydration = (hydration + 40).coerceAtMost(100)
+        bond = (bond + 2).coerceAtMost(100)
+        xp += 2
+    }
+
+    fun useMedicine(): String {
+        if (medicineCount <= 0) return "Sem remédios! Ganhe um em um joguinho."
+        medicineCount -= 1
+        health = (health + 45).coerceAtMost(100)
+        hydration = (hydration + 15).coerceAtMost(100)
+        bond = (bond + 3).coerceAtMost(100)
+        return "Tomou remédio! Saúde agora em $health%."
+    }
+
+    fun rewardFromMiniGame(score: Int): String {
+        val gainedXp = (score * 2).coerceAtLeast(5)
+        xp += gainedXp
+        intelligence = (intelligence + 2).coerceAtMost(100)
+        syncWeaponLevelFromProgress()
+        val wonMedicine = score >= 3 || (xp % 2 == 0)
+        if (wonMedicine) medicineCount += 1
+        return if (wonMedicine) "+$gainedXp XP e +1 remédio ganho!" else "+$gainedXp XP ganho!"
+    }
+
+    fun registerStudySession(topic: String) {
+        intelligence = (intelligence + 3).coerceAtMost(100)
+        xp += 8
+        appendEvent("ESTUDO", "Estudou: $topic")
+    }
+
+    fun registerCorrection(wrongThing: String, rightThing: String) {
+        intelligence = (intelligence + 4).coerceAtMost(100)
+        bond = (bond + 2).coerceAtMost(100)
+        userNotes = (userNotes + " Correção: onde era \"$wrongThing\", o certo é \"$rightThing\".").take(950)
+        appendEvent("CORRECAO", "$wrongThing ->$rightThing")
+    }
+
+    fun syncWeaponLevelFromProgress() {
+        val computed = (1 + (level / 2) + (wins / 2)).coerceIn(1, 10)
+        if (computed > weaponLevel) weaponLevel = computed
+    }
+
+    fun exportPassport(): String = JSONObject().apply {
+        put("name", petName)
+        put("level", level)
+        put("stage", stageName)
+        put("traits", personalityTraits)
+        put("wins", wins)
+    }.toString()
+
+    fun startVisit(hostName: String, days: Int = 2): String {
+        val cleanHost = hostName.trim().take(24).ifEmpty { "Amigo" }
+        visitHostName = cleanHost
+        visitUntilMs = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days.coerceIn(1, 7).toLong())
+        addCollectible("Passaporte: Casa de $cleanHost")
+        return "$petName entrou em visita na casa de $cleanHost por$days dia(s)."
+    }
+
+    fun finishVisitIfExpired(): String? {
+        if (visitUntilMs > 0L && System.currentTimeMillis() >= visitUntilMs && visitHostName.isNotBlank()) {
+            val host = visitHostName
+            visitHostName = ""
+            visitUntilMs = 0L
+            xp += 10
+            bond = (bond + 4).coerceAtMost(100)
+            addCollectible("Souvenir: Visita a $host")
+            appendEvent("VIAGEM", "Voltou da casa de $host.")
+            return "$petName voltou da casa de$host com souvenir!"
+        }
+        return null
+    }
+
+    fun addFriendFromCode(code: String): String {
+        return try {
+            val friend = JSONObject(code.trim())
+            val friendName = friend.optString("name", "Amigo").take(24)
+            val arr = JSONArray(prefs.getString("friends_json", "[]"))
+            arr.put(friend)
+            prefs.edit().putString("friends_json", arr.toString()).apply()
+            bond = (bond + 5).coerceAtMost(100)
+            xp += 8
+            "Conheceu $friendName!"
+        } catch (_: Exception) {
+            "Código inválido."
+        }
+    }
+
+    fun createFamilyWithFriend(friendCode: String, childNameInput: String): String {
+        return try {
+            val friend = JSONObject(friendCode.trim())
+            val partnerName = friend.optString("name", "Parceiro").take(24)
+            val childName = childNameInput.trim().take(24).ifEmpty { "${petName.take(4)}Jr" }
+            val fam = JSONArray(prefs.getString("family_json", "[]"))
+            fam.put(
+                JSONObject().apply {
+                    put("child", childName)
+                    put("parents", "$petName +$partnerName")
+                    put("createdAt", System.currentTimeMillis())
+                }
+            )
+            prefs.edit().putString("family_json", fam.toString()).apply()
+            bond = (bond + 10).coerceAtMost(100)
+            xp += 15
+            "Família criada: $childName ($petName +$partnerName)!"
+        } catch (_: Exception) {
+            "Código inválido."
+        }
+    }
+
+    fun runDuel(rivalName: String, rivalLevel: Int): String {
+        val myPower = level * 12 + weaponLevel * 6 + (health / 5) + (if (bond >= 70) 8 else 0)
+        val enemyPower = rivalLevel.coerceAtLeast(1) * 12 + 10
+        return if (myPower >= enemyPower) {
+            wins += 1
+            xp += 18
+            syncWeaponLevelFromProgress()
+            addCollectible("Troféu: Venceu $rivalName")
+            "Vitória contra $rivalName! +18 XP e troféu."
+        } else {
+            health = (health - 22).coerceAtLeast(10)
+            xp += 5
+            "Derrota contra $rivalName. Saúde: $health%."
+        }
+    }
+
+    fun addCollectible(item: String) {
+        val arr = JSONArray(prefs.getString("collectibles_json", "[]"))
+        for (i in 0 until arr.length()) {
+            if (arr.optString(i).equals(item, ignoreCase = true)) return
+        }
+        arr.put(item)
+        prefs.edit().putString("collectibles_json", arr.toString()).apply()
+    }
+
+    fun collectiblesCount(): Int = JSONArray(prefs.getString("collectibles_json", "[]")).length()
+    fun friendsCount(): Int = JSONArray(prefs.getString("friends_json", "[]")).length()
+    fun familyCount(): Int = JSONArray(prefs.getString("family_json", "[]")).length()
+
+    fun appendEvent(role: String, text: String) {
+        val clean = text.replace("\n", " ").trim()
+        if (clean.isEmpty()) return
+        recentHistory = (recentHistory + "\n" + "$role:$clean").takeLast(1200)
+    }
+
+    fun learnFromUserSpeech(speech: String) {
+        val lower = speech.lowercase()
+        fun addFact(fact: String) {
+            if (!userNotes.contains(fact, ignoreCase = true)) {
+                userNotes = (userNotes + " " + fact).trim()
+            }
+        }
+        if (lower.contains("meu nome é ") || lower.contains("me chamo ")) addFact("Nome citado: \"$speech\".")
+        if (lower.contains("gosto de ") || lower.contains("amo ")) addFact("Curte: \"$speech\".")
+        if (lower.contains("odeio ") || lower.contains("não curto ")) addFact("Não curte: \"$speech\".")
+    }
+
+    fun statusSummary(): String =
+        "Nome: $petName \vert{} Idade:${ageDays}d ($stageName) \vert{} Fome:$hunger% | Água: $hydration\% \vert{} Saúde: $health% | INT: $intelligence \vert{} Arma: Nv.$weaponLevel"
+
+    fun clearMemoryKeepKey() {
+        val savedKey = apiKey
+        val savedName = petName
+        prefs.edit().clear().apply()
+        apiKey = savedKey
+        petName = savedName
     }
 }
