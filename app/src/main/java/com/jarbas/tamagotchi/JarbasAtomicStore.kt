@@ -6,9 +6,10 @@ import java.io.File
 
 class JarbasAtomicStore(private val context: Context) {
 
-    private val stateFile get() = File(context.filesDir, "jarbas_vital_state.json")
-    private val backupFile get() = File(context.filesDir, "jarbas_vital_state.bak")
-    private val tempFile get() = File(context.filesDir, "jarbas_vital_state.tmp")
+    private val baseDir get() = context.filesDir.apply { mkdirs() }
+    private val stateFile get() = File(baseDir, "jarbas_vital_state.json")
+    private val backupFile get() = File(baseDir, "jarbas_vital_state.bak")
+    private val tempFile get() = File(baseDir, "jarbas_vital_state.tmp")
 
     @Synchronized
     fun loadState(): JarbasVitalState {
@@ -24,15 +25,18 @@ class JarbasAtomicStore(private val context: Context) {
 
     @Synchronized
     fun saveState(state: JarbasVitalState): Boolean = try {
-        context.filesDir.mkdirs()
         val payload = toJson(state).toString(2)
         tempFile.writeText(payload, Charsets.UTF_8)
-        if (stateFile.exists()) stateFile.copyTo(backupFile, overwrite = true)
-        if (tempFile.exists()) {
-            if (stateFile.exists()) stateFile.delete()
-            tempFile.renameTo(stateFile)
+        if (stateFile.exists()) {
+            stateFile.copyTo(backupFile, overwrite = true)
         }
-        true
+        if (tempFile.renameTo(stateFile)) {
+            true
+        } else {
+            tempFile.copyTo(stateFile, overwrite = true)
+            tempFile.delete()
+            true
+        }
     } catch (_: Exception) {
         false
     }
