@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "JarbasTamagotchi"
+rootProject.name = "Jarbas-Pet"
 include(":app")
