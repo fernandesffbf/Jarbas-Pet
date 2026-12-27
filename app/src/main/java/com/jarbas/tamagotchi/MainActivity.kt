@@ -1,6 +1,7 @@
 package com.jarbas.tamagotchi
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -17,13 +20,31 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var memory: JarbasMemory
+    private lateinit var diagText: TextView
+
+    private val micTestLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val heard = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            diagText.text = "MIC OK: ouvi \"$heard\""
+            memory.appendEvent("MIC_TEST", heard)
+        } else {
+            diagText.text = "MIC TEST cancelado/sem voz (codigo ${result.resultCode})"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +82,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        diagText = TextView(this).apply {
+            text = "Diagnostico: toque em Testar API ou Testar Mic"
+            setPadding(0, 10, 0, 10)
+        }
+
+        val testApiBtn = Button(this).apply {
+            text = "Testar API agora"
+            setOnClickListener {
+                val keyToTest = apiInput.text.toString().trim().ifEmpty { memory.apiKey }
+                memory.apiKey = keyToTest
+                diagText.text = "Testando API..."
+                JarbasBrain.testApi(keyToTest) { ok, msg ->
+                    runOnUiThread {
+                        diagText.text = if (ok) "API ONLINE: $msg" else "API FALHOU: $msg"
+                    }
+                }
+            }
+        }
+
+        val testMicBtn = Button(this).apply {
+            text = "Testar Mic agora"
+            setOnClickListener { runMicDiagnostics() }
+        }
+
         val nameInput = EditText(this).apply {
             hint = "Nome do personagem"
             setText(memory.petName)
@@ -86,9 +131,9 @@ class MainActivity : AppCompatActivity() {
             healthBar.progress = memory.health
             statsText.text =
                 "${memory.petName} | Idade: ${memory.ageDays}d (${memory.stageName}) | Nv.${memory.level}\n" +
-                "Fome: ${memory.hunger}% | Água: ${memory.hydration}% | Saúde: ${memory.health}%\n" +
-                "INT: ${memory.intelligence}/100 | Arma: Nv.${memory.weaponLevel}/10 | Remédios: ${memory.medicineCount}\n" +
-                "Amigos: ${memory.friendsCount()} | Família: ${memory.familyCount()} | Itens: ${memory.collectiblesCount()}"
+                "Fome: ${memory.hunger}% | Agua: ${memory.hydration}% | Saude: ${memory.health}%\n" +
+                "INT: ${memory.intelligence}/100 | Arma: Nv.${memory.weaponLevel}/10 | Remedios: ${memory.medicineCount}\n" +
+                "Amigos: ${memory.friendsCount()} | Familia: ${memory.familyCount()} | Itens: ${memory.collectiblesCount()}"
         }
         refreshStats()
 
@@ -97,11 +142,11 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { memory.feed(); refreshStats() }
         }
         val waterBtn = Button(this).apply {
-            text = "Dar água"
+            text = "Dar agua"
             setOnClickListener { memory.hydrate(); refreshStats() }
         }
         val medBtn = Button(this).apply {
-            text = "Usar remédio"
+            text = "Usar remedio"
             setOnClickListener {
                 val msg = memory.useMedicine()
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
@@ -109,7 +154,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val gameBtn = Button(this).apply {
-            text = "Mini-jogo (ganhar XP / remédio)"
+            text = "Mini-jogo (ganhar XP / remedio)"
             setOnClickListener {
                 val msg = memory.rewardFromMiniGame((1..5).random())
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
@@ -125,13 +170,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val codeInput = EditText(this).apply { hint = "Cole código JSON do amigo aqui" }
+        val codeInput = EditText(this).apply { hint = "Cole codigo JSON do amigo aqui" }
         val copyCodeBtn = Button(this).apply {
-            text = "Copiar meu código de visita"
+            text = "Copiar meu codigo de visita"
             setOnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("jarbas_code", memory.exportPassport()))
-                Toast.makeText(this@MainActivity, "Código copiado!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Codigo copiado!", Toast.LENGTH_SHORT).show()
             }
         }
         val addFriendBtn = Button(this).apply {
@@ -152,7 +197,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val familyBtn = Button(this).apply {
-            text = "Criar família com código"
+            text = "Criar familia com codigo"
             setOnClickListener {
                 val msg = memory.createFamilyWithFriend(codeInput.text.toString(), "")
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
@@ -161,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val dndBtn = Button(this).apply {
-            text = "Permitir sair do silencioso (Não Perturbe)"
+            text = "Permitir sair do silencioso (Nao Perturbe)"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             }
@@ -179,14 +224,17 @@ class MainActivity : AppCompatActivity() {
             addView(apiInput)
             addView(saveApiBtn)
             addView(clearApiBtn)
+            addView(testApiBtn)
+            addView(testMicBtn)
+            addView(diagText)
             addView(nameInput)
             addView(saveNameBtn)
             addView(statsText)
             addView(TextView(this@MainActivity).apply { text = "Comida" })
             addView(hungerBar)
-            addView(TextView(this@MainActivity).apply { text = "Água" })
+            addView(TextView(this@MainActivity).apply { text = "Agua" })
             addView(hydrationBar)
-            addView(TextView(this@MainActivity).apply { text = "Saúde" })
+            addView(TextView(this@MainActivity).apply { text = "Saude" })
             addView(healthBar)
             addView(feedBtn)
             addView(waterBtn)
@@ -203,6 +251,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun runMicDiagnostics() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val available = SpeechRecognizer.isRecognitionAvailable(this)
+        if (!granted) {
+            diagText.text = "MIC: permissao negada, solicitando..."
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            return
+        }
+        if (!available) {
+            diagText.text = "MIC FALHOU: motor de voz indisponivel no aparelho"
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("pt", "BR").toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale algo para testar o J.A.R.B.A.S.")
+        }
+        try {
+            micTestLauncher.launch(intent)
+        } catch (e: Exception) {
+            diagText.text = "MIC FALHOU ao abrir: ${e.message}"
+        }
     }
 
     private fun ensurePermissionsAndStart() {
