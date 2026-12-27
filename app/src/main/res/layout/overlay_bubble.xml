@@ -10,7 +10,7 @@
         android:id="@+id/bubbleSpeech"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:maxWidth="220dp"
+        android:maxWidth="240dp"
         android:paddingHorizontal="10dp"
         android:paddingVertical="5dp"
         android:text="Tô de olho..."
@@ -19,14 +19,11 @@
         android:background="#E60A1220"
         android:visibility="gone" />
 
-    <ImageView
-        android:id="@+id/bubbleAvatar"
-        android:layout_width="104dp"
-        android:layout_height="116dp"
-        android:layout_marginTop="4dp"
-        android:contentDescription="@string/app_name"
-        android:scaleType="fitCenter"
-        android:src="@drawable/jarbas_chibi_base" />
+    <com.jarbas.tamagotchi.JarbasRigView
+        android:id="@+id/jarbasRig"
+        android:layout_width="148dp"
+        android:layout_height="168dp"
+        android:layout_marginTop="2dp" />
 
     <TextView
         android:id="@+id/bubbleText"
