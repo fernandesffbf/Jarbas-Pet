@@ -51,7 +51,8 @@ class JarbasVoiceSession(
     }
 
     fun setPersona(persona: VoicePersona) {
-        val state = store.loadState().apply { voicePersona = persona.name }
+        val state = store.loadState()
+        state.voicePersona = persona.name
         store.saveState(state)
         applyPersona(persona)
     }
