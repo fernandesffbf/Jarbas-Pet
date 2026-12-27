@@ -1,6 +1,5 @@
 package com.jarbas.tamagotchi
 
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -8,7 +7,8 @@ import java.net.URL
 
 object JarbasBrain {
 
-    private const val GEMINI_MODEL = "gemini-2.0-flash"
+    private const val GEMINI_MODEL = "gemini-4-hydrogen"
+    private const val INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
     data class Decision(
         val reply: String,
@@ -30,49 +30,22 @@ object JarbasBrain {
 
             try {
                 val body = JSONObject().apply {
-                    put(
-                        "contents",
-                        JSONArray().put(
-                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Responda apenas: OK")))
-                        )
-                    )
+                    put("model", GEMINI_MODEL)
+                    put("input", "Responda apenas: OK")
                 }
 
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 10000
-                    readTimeout = 15000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                }
-
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                conn.disconnect()
-
+                val (code, raw) = postInteractions(apiKey, body.toString())
                 if (code !in 200..299) {
-                    val errMsg = raw.replace("\n", " ").take(120)
+                    val errMsg = raw.replace("\n", " ").take(140)
                     onResult(false, "HTTP $code:$errMsg")
                     return@Thread
                 }
 
-                val text = JSONObject(raw)
-                    .optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    .orEmpty()
-                    .trim()
-
+                val text = extractOutputText(raw)
                 if (text.isNotEmpty()) {
                     onResult(true, "HTTP $code OK:$text")
                 } else {
-                    onResult(false, "HTTP $code sem texto de retorno")
+                    onResult(false, "HTTP $code sem texto:${raw.take(120)}")
                 }
             } catch (e: Exception) {
                 onResult(false, "Erro rede: ${e.javaClass.simpleName}${e.message.orEmpty().take(80)}")
@@ -101,7 +74,7 @@ object JarbasBrain {
                     else -> "VIDA_REAL"
                 }
 
-                val systemPrompt = """
+                val prompt = """
                     Voce e o ${memory.petName}, um companheiro animado em armadura vermelha, dourada e ciano, melhor amigo do dono.
                     Regras:
                     - Responda SEMPRE em portugues do Brasil, curto (1 a 2 frases), natural e com personalidade humana.
@@ -109,9 +82,7 @@ object JarbasBrain {
                     - Em ESTUDO: explique simples e de 1 exemplo. Em DIAGNOSTICO: aponte causa provavel e teste. Em CORRECAO: aceite e confirme.
                     - Responda APENAS um JSON valido:
                       {"reply":"...","mood":"FELIZ|NEUTRO|PUTO|TEDIO|TRISTE|CHORANDO|GRITANDO","action":"NONE|ATTACK|HIDE|SLEEP|WAKE|OPEN_APP","app":"whatsapp|youtube|instagram|spotify|chrome|maps","drama":false,"learned":"","traits":""}
-                """.trimIndent()
 
-                val contextText = """
                     Modo: $mode | Estilo: ${memory.humanStyle} \vert{} Tracos:${memory.personalityTraits}
                     Status: ${memory.statusSummary()} | Vinculo: ${memory.bond}/100 \vert{} Visita:${if (memory.isVisiting) memory.visitHostName else "Nao"}
                     Memoria: ${memory.userNotes}
@@ -120,41 +91,30 @@ object JarbasBrain {
                 """.trimIndent()
 
                 val body = JSONObject().apply {
-                    put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                    put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", contextText)))))
+                    put("model", GEMINI_MODEL)
+                    put("input", prompt)
                 }
 
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 10000
-                    readTimeout = 15000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                }
-
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                conn.disconnect()
-
+                val (code, raw) = postInteractions(apiKey, body.toString())
                 if (code !in 200..299) {
                     onResult(localFallback(memory, mood, trigger, "HTTP_$code"))
                     return@Thread
                 }
 
-                val text = JSONObject(raw)
-                    .optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    .orEmpty()
-
+                val text = extractOutputText(raw)
                 val clean = text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-                val obj = JSONObject(clean)
+
+                val obj = try {
+                    JSONObject(clean)
+                } catch (_: Exception) {
+                    null
+                }
+
+                if (obj == null) {
+                    val fallbackReply = clean.ifBlank { "To aqui, fala de novo." }.take(220)
+                    onResult(Decision(fallbackReply, mood, "NONE", "", false, apiOk = true, statusInfo = "HTTP_$code"))
+                    return@Thread
+                }
 
                 val reply = obj.optString("reply", "To aqui, fala de novo.").trim()
                 val nextMood = obj.optString("mood", mood).uppercase()
@@ -172,6 +132,49 @@ object JarbasBrain {
                 onResult(localFallback(memory, mood, trigger, e.javaClass.simpleName))
             }
         }.start()
+    }
+
+    private fun postInteractions(apiKey: String, jsonBody: String): Pair<Int, String> {
+        val url = URL(INTERACTIONS_URL)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("x-goog-api-key", apiKey)
+        }
+
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        conn.disconnect()
+        return code to raw
+    }
+
+    private fun extractOutputText(raw: String): String {
+        return try {
+            val root = JSONObject(raw)
+            val outputs = root.optJSONArray("outputs")
+            if (outputs != null) {
+                val sb = StringBuilder()
+                for (i in 0 until outputs.length()) {
+                    val item = outputs.optJSONObject(i) ?: continue
+                    val t = item.optString("text", "")
+                    if (t.isNotBlank()) {
+                        if (sb.isNotEmpty()) sb.append('\n')
+                        sb.append(t)
+                    }
+                }
+                if (sb.isNotEmpty()) return sb.toString().trim()
+            }
+            root.optString("output_text", "").ifBlank {
+                root.optJSONObject("output")?.optString("text", "") ?: ""
+            }.trim()
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     private fun localFallback(memory: JarbasMemory, mood: String, trigger: String, reason: String): Decision {
